@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <title>Control Room Simulator - UD2 Professional</title>
+    <style>
+        :root { --neon-green: #0f0; --warning-orange: #f39c12; --danger-red: #e74c3c; --nav-blue: #3498db; }
+        body { background: #050505; color: var(--neon-green); font-family: 'Segoe UI', Consolas, monospace; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        
+        /* Navigation Buttons */
+        .nav-bar { width: 750px; display: flex; justify-content: space-between; margin-bottom: 10px; }
+        .btn-nav { background: #222; color: #fff; border: 1px solid #555; padding: 8px 15px; cursor: pointer; border-radius: 4px; font-size: 13px; }
+        .btn-nav:hover { background: #444; }
+        .btn-close { border-color: var(--danger-red); color: var(--danger-red); }
+
+        #instruction-panel { width: 750px; background: #111; border: 1px solid var(--warning-orange); padding: 20px; margin-bottom: 20px; color: #ddd; font-size: 14px; line-height: 1.6; border-radius: 8px; }
+        #instruction-panel h3 { color: var(--warning-orange); margin-top: 0; }
+
+        #hmi-panel { width: 750px; border: 3px solid #333; padding: 25px; background: #0a0a0a; border-radius: 8px; box-shadow: 0 0 30px rgba(0,255,0,0.1); position: relative; }
+        .header { display: flex; justify-content: space-between; border-bottom: 1px solid #333; padding-bottom: 10px; margin-bottom: 20px; }
+        
+        .display-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+        .param { border: 1px solid #333; padding: 20px; text-align: center; background: #000; }
+        .param span { display: block; font-size: 48px; font-weight: bold; }
+        .normal { color: var(--neon-green); }
+        .warning { color: var(--warning-orange); }
+        .critical { color: var(--danger-red); animation: blink 0.8s infinite; }
+
+        .alarm-area { height: 120px; background: #000; border: 1px solid #222; overflow-y: auto; padding: 10px; font-size: 13px; font-family: monospace; color: #aaa; margin-bottom: 20px; }
+        .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; }
+        
+        button.action-btn { background: #1a1a1a; color: var(--neon-green); border: 1px solid var(--neon-green); padding: 12px; cursor: pointer; transition: 0.3s; font-weight: bold; }
+        button.action-btn:hover { background: var(--neon-green); color: #000; }
+        
+        #esd-trigger { border-color: var(--danger-red); color: var(--danger-red); grid-column: span 3; font-size: 18px; margin-top: 10px; }
+        #esd-trigger:hover { background: var(--danger-red); color: #fff; }
+
+        @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+    <div class="nav-bar">
+        <button class="btn-nav" onclick="location.reload()">🔁 Ricomincia</button>
+        <button class="btn-nav btn-close" onclick="window.close()">← Torna al corso</button>
+    </div>
+
+    <div id="instruction-panel">
+        <h3>PROTOCOLLO OPERATIVO: Gestione Reattore R-101</h3>
+        <p><strong>Obiettivo:</strong> Mantenere la stabilità termica del reattore durante la fase di catalisi esotermica.</p>
+        <ul>
+            <li><strong>Temperatura:</strong> Normale 80-110°C. Critica > 120°C (Runaway).</li>
+            <li><strong>Pressione:</strong> Critica > 7.0 bar. Fallimento > 8.5 bar.</li>
+        </ul>
+        <button class="action-btn" onclick="startGame()" style="width:100%; border-color:var(--warning-orange); color:var(--warning-orange)">INIZIA TURNO DI GUARDIA</button>
+    </div>
+
+    <div id="hmi-panel">
+        <div class="header">
+            <span>UNITÀ: REFINERY_AREA_04</span>
+            <span id="timer">TEMPO: 00:00</span>
+        </div>
+        <div class="display-grid">
+            <div class="param">TEMPERATURA (°C)<span id="temp-val" class="normal">80</span></div>
+            <div class="param">PRESSIONE (bar)<span id="pres-val" class="normal">2.00</span></div>
+        </div>
+        <div class="alarm-area" id="alarm-feed">> SISTEMA PRONTO. ATTESA AVVIO...</div>
+        <div class="controls">
+            <button class="action-btn" onclick="applyAction('cool')">MAX REFRIGERAZIONE</button>
+            <button class="action-btn" onclick="applyAction('flow')">TAGLIO FEED</button>
+            <button class="action-btn" onclick="applyAction('vent')">EMERGENCY VENTING</button>
+            <button id="esd-trigger" class="action-btn" onclick="triggerESD()">SYSTEM SHUTDOWN (ESD)</button>
+        </div>
+    </div>
+
+    <script>
+        let temp = 80; let pres = 2.0; let active = false; let time = 0; let gameInterval;
+        const tempEl = document.getElementById('temp-val');
+        const presEl = document.getElementById('pres-val');
+        const feed = document.getElementById('alarm-feed');
+
+        function startGame() {
+            if(active) return;
+            active = true;
+            logEvent("AVVIO PROCESSO: Fase di reazione attivata.");
+            document.getElementById('instruction-panel').style.opacity = "0.3";
+            runLoop();
+        }
+
+        function runLoop() {
+            gameInterval = setInterval(() => {
+                if(!active) { clearInterval(gameInterval); return; }
+                time++;
+                document.getElementById('timer').innerText = `TEMPO: ${Math.floor(time/60).toString().padStart(2,'0')}:${(time%60).toString().padStart(2,'0')}`;
+
+                let heatFactor = temp > 115 ? (temp - 110) * 0.15 : 0.8;
+                temp += heatFactor;
+                pres += (heatFactor * 0.3);
+                updateUI();
+
+                if(pres > 8.5) {
+                    active = false;
+                    logEvent("!!! ESPLOSIONE: CEDIMENTO MECCANICO DEL REATTORE !!!");
+                    alert("DISASTRO: Il reattore è esploso. Analisi delle cause obbligatoria.");
+                    clearInterval(gameInterval);
+                }
+            }, 1000);
+        }
+
+        function updateUI() {
+            tempEl.innerText = Math.floor(temp);
+            presEl.innerText = pres.toFixed(2);
+            tempEl.className = temp > 125 ? 'critical' : (temp > 110 ? 'warning' : 'normal');
+            presEl.className = pres > 7.0 ? 'critical' : (pres > 5.0 ? 'warning' : 'normal');
+        }
+
+        function applyAction(type) {
+            if(!active) return;
+            switch(type) {
+                case 'cool': temp -= 12; logEvent("ACTION: Refrigerazione attivata."); break;
+                case 'flow': temp -= 5; pres -= 0.5; logEvent("ACTION: Taglio alimentazione."); break;
+                case 'vent': pres -= 2.5; temp += 2; logEvent("ACTION: Valvola sfiato aperta."); break;
+            }
+            updateUI();
+        }
+
+        function logEvent(msg) {
+            feed.innerHTML = `<div>[${new Date().toLocaleTimeString()}] ${msg}</div>` + feed.innerHTML;
+        }
+
+        function triggerESD() {
+            if(!active) return;
+            active = false;
+            clearInterval(gameInterval);
+            logEvent("SIS: EMERGENCY SHUTDOWN COMPLETATO.");
+            alert(`SISTEMA ISOLATO. \nParametri finali: ${Math.floor(temp)}°C / ${pres.toFixed(2)} bar.`);
+        }
+    </script>
+</body>
+</html>
